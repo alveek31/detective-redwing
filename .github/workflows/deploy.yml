@@ -14,11 +14,11 @@ concurrency:
   group: pages
   cancel-in-progress: true
 jobs:
-  deploy:
+  # Build and deploy are separate jobs (GitHub's recommended Pages layout). In one job, deploy-pages sometimes looked up
+  # the artifact a split second after upload-pages-artifact finished and found nothing yet ("No artifacts named
+  # github-pages were found"), which failed about 1 in 3 scheduled runs. The job boundary gives the upload time to show up.
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,7 +32,21 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
+    steps:
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # If the artifact still wasn't visible, wait and try once more before failing the run.
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
   # The answer desk: a Cloudflare Worker that hands out the answer after six wrong accusations.
   # Skipped until CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are added as repository secrets.
